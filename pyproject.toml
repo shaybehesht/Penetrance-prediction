@@ -28,7 +28,8 @@ dependencies = [
 [project.optional-dependencies]
 gbm = ["lightgbm>=3.3"]
 explain = ["shap>=0.41"]
-dev = ["pytest>=7.0", "lightgbm>=3.3", "shap>=0.41"]
+plots = ["matplotlib>=3.5"]
+dev = ["pytest>=7.0", "lightgbm>=3.3", "shap>=0.41", "matplotlib>=3.5"]
 
 [project.scripts]
 penetrance = "penetrance.cli:main"
@@ -37,7 +38,7 @@ penetrance = "penetrance.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-penetrance = ["data/*.csv"]
+penetrance = ["data/*.csv", "data/features/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
