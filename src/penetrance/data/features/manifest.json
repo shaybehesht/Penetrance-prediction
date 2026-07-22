@@ -1,0 +1,28 @@
+{
+  "created": "2026-07-22T19:44:21.288217+00:00",
+  "n_genes": 140,
+  "n_live": 140,
+  "gnomad_dataset": "gnomad_r4",
+  "sources": {
+    "gnomad": "https://gnomad.broadinstitute.org/api",
+    "clingen_dosage": "https://search.clinicalgenome.org/kb/gene-dosage/download"
+  },
+  "provenance": {
+    "loeuf": "gnomAD gnomad_constraint.oe_lof_upper",
+    "pli": "gnomAD gnomad_constraint.pli",
+    "mis_oe": "gnomAD gnomad_constraint.oe_mis",
+    "oe_syn": "gnomAD gnomad_constraint.oe_syn",
+    "mis_z": "gnomAD gnomad_constraint.mis_z",
+    "lof_z": "gnomAD gnomad_constraint.lof_z",
+    "mis_lof_path_ratio": "gnomAD clinvar_variants (missense / (missense+LoF) over P/LP set)",
+    "n_path": "gnomAD clinvar_variants (count of P/LP)",
+    "path_af_mean": "gnomAD clinvar_variants (mean gnomAD AF over P/LP set)",
+    "path_af_max": "gnomAD clinvar_variants (max gnomAD AF over P/LP set)",
+    "phaplo": "ClinGen dosage HI call (normalized)",
+    "ptriplo": "ClinGen dosage TS call (normalized)",
+    "clingen_hi": "ClinGen dosage HI call (normalized)",
+    "shet": "derived from gnomAD LOEUF (approximation; not GeneBayes shet)",
+    "hpo_breadth": "carried from curated fallback (placeholder)",
+    "paralog_count": "carried from curated fallback (placeholder)"
+  }
+}

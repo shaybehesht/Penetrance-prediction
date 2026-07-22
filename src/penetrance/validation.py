@@ -15,7 +15,7 @@ Three questions, matching the design:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -123,16 +123,9 @@ def sparse_prior_benefit(
     return SparsePriorResult(table=table, summary=summary)
 
 
-def gene_model_calibration(
-    pipeline: PenetrancePipeline, n_bins: int = 5
-) -> Dict[str, object]:
-    """Calibration of cross-validated gene predictions vs true penetrance."""
-
-    cv = pipeline.cv_result_
-    if cv is None:
-        raise RuntimeError("pipeline has no CV result; call fit() first")
-    y_true = np.asarray(cv.y_true)
-    y_pred = np.asarray(cv.y_pred)
+def _reliability_curve(
+    y_true: np.ndarray, y_pred: np.ndarray, n_bins: int = 5
+) -> tuple[pd.DataFrame, float]:
     order = np.argsort(y_pred)
     bins = np.array_split(order, n_bins)
     curve = []
@@ -147,5 +140,136 @@ def gene_model_calibration(
             }
         )
     curve_df = pd.DataFrame(curve)
-    ece = float(np.average((curve_df["pred_mean"] - curve_df["true_mean"]).abs(), weights=curve_df["n"]))
+    if curve_df.empty:
+        return curve_df, float("nan")
+    ece = float(
+        np.average((curve_df["pred_mean"] - curve_df["true_mean"]).abs(), weights=curve_df["n"])
+    )
+    return curve_df, ece
+
+
+def gene_model_calibration(
+    pipeline: PenetrancePipeline, n_bins: int = 5
+) -> Dict[str, object]:
+    """Calibration of cross-validated gene predictions vs true penetrance."""
+
+    cv = pipeline.cv_result_
+    if cv is None:
+        raise RuntimeError("pipeline has no CV result; call fit() first")
+    y_true = np.asarray(cv.y_true)
+    y_pred = np.asarray(cv.y_pred)
+    curve_df, ece = _reliability_curve(y_true, y_pred, n_bins=n_bins)
     return {"metrics": cv.metrics, "reliability": curve_df, "expected_calibration_error": ece}
+
+
+def external_test_calibration(
+    pipeline: PenetrancePipeline,
+    n_bins: int = 5,
+    diagram_path: Optional[str] = None,
+) -> Dict[str, object]:
+    """Held-out calibration on the reserved external-test split.
+
+    Fits on ``split != external_test`` (already done by :meth:`PenetrancePipeline.fit`)
+    and evaluates once on the external-test rows. Optionally writes a reliability
+    diagram to ``diagram_path``.
+    """
+
+    from penetrance.features.matrix import build_feature_matrix
+    from penetrance.gene_model.model import _regression_metrics
+
+    holdout = pipeline.labels.external_test_genes()
+    if holdout.empty:
+        raise RuntimeError("no external_test rows in the label set")
+    # Family-leakage guard: no external-test family may appear in training.
+    train = pipeline.labels.train_genes()
+    leak = set(holdout["gene_family"]) & set(train["gene_family"])
+    if leak:
+        raise RuntimeError(f"external-test family leakage into training: {sorted(leak)}")
+
+    X, meta = build_feature_matrix(holdout)
+    y_true = holdout["penetrance"].to_numpy(dtype=float)
+    y_pred = pipeline.model.predict(X)
+    weights = (
+        holdout["label_weight"].to_numpy(dtype=float)
+        if "label_weight" in holdout.columns
+        else np.ones(len(holdout))
+    )
+    metrics = _regression_metrics(y_true, y_pred, weights)
+    curve_df, ece = _reliability_curve(y_true, y_pred, n_bins=n_bins)
+    if diagram_path is not None:
+        write_reliability_diagram(curve_df, diagram_path, title="External-test reliability")
+    return {
+        "metrics": metrics,
+        "reliability": curve_df,
+        "expected_calibration_error": ece,
+        "n": int(len(holdout)),
+        "genes": list(meta["gene"]),
+        "diagram_path": diagram_path,
+    }
+
+
+def write_reliability_diagram(
+    reliability: pd.DataFrame, path: str, title: str = "Reliability diagram"
+) -> str:
+    """Write a reliability diagram (predicted vs observed bin means) to ``path``.
+
+    Prefers matplotlib when installed; otherwise writes a minimal SVG so the
+    pipeline stays dependency-light.
+    """
+
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(4.5, 4.5))
+        ax.plot([0, 1], [0, 1], ls="--", color="0.5", lw=1, label="perfect")
+        if not reliability.empty:
+            ax.plot(
+                reliability["pred_mean"],
+                reliability["true_mean"],
+                marker="o",
+                color="C0",
+                label="model",
+            )
+            for _, row in reliability.iterrows():
+                ax.annotate(
+                    f"n={int(row['n'])}",
+                    (row["pred_mean"], row["true_mean"]),
+                    textcoords="offset points",
+                    xytext=(4, 4),
+                    fontsize=8,
+                )
+        ax.set_xlabel("Predicted penetrance")
+        ax.set_ylabel("Observed penetrance")
+        ax.set_title(title)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.legend(loc="upper left", frameon=False)
+        fig.tight_layout()
+        fig.savefig(path, dpi=120)
+        plt.close(fig)
+        return path
+    except ImportError:
+        # Minimal SVG fallback.
+        svg_path = path if path.endswith(".svg") else path.rsplit(".", 1)[0] + ".svg"
+        points = ""
+        if not reliability.empty:
+            pts = " ".join(
+                f"{50 + 300 * float(r.pred_mean):.1f},"
+                f"{350 - 300 * float(r.true_mean):.1f}"
+                for _, r in reliability.iterrows()
+            )
+            points = f'<polyline fill="none" stroke="#1f77b4" stroke-width="2" points="{pts}"/>'
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+  <text x="200" y="24" text-anchor="middle" font-size="14">{title}</text>
+  <line x1="50" y1="350" x2="350" y2="50" stroke="#999" stroke-dasharray="4"/>
+  <rect x="50" y="50" width="300" height="300" fill="none" stroke="#333"/>
+  {points}
+  <text x="200" y="380" text-anchor="middle" font-size="12">Predicted penetrance</text>
+</svg>
+"""
+        Path = __import__("pathlib").Path
+        Path(svg_path).write_text(svg)
+        return svg_path

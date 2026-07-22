@@ -19,14 +19,17 @@ def genes():
 
 
 def test_mechanism_inference_tubulin_vs_brca(genes):
-    scores = infer_dn_gof_score(genes.set_index("gene"))
+    # One row per gene (label table may carry clinical + population duplicates).
+    uniq = genes.drop_duplicates("gene").set_index("gene")
+    scores = infer_dn_gof_score(uniq)
     assert scores["TUBA1A"] > 0.7  # dominant-negative / GoF
     assert scores["BRCA1"] < 0.3  # LoF / haploinsufficiency
     assert scores["MYH7"] > scores["MYBPC3"]  # DN vs HI within sarcomere
 
 
 def test_mechanism_class_labels(genes):
-    classes = infer_mechanism_class(genes.set_index("gene"))
+    uniq = genes.drop_duplicates("gene").set_index("gene")
+    classes = infer_mechanism_class(uniq)
     assert classes["TUBA1A"] == "DN_GoF"
     assert classes["BRCA1"] == "LoF_HI"
 
@@ -76,10 +79,9 @@ def test_gene_model_trains_and_separates_mechanism(genes):
     # Out-of-fold rank correlation should be clearly positive.
     assert cv.metrics["spearman"] > 0.4
     X, meta = build_feature_matrix(genes)
-    preds = pd.Series(model.predict(X), index=meta["gene"].values)
-    tubulins = preds[genes.set_index("gene").loc[preds.index, "gene_family"].values == "tubulin"]
-    hboc = preds[genes.set_index("gene").loc[preds.index, "gene_family"].values == "hboc"]
-    assert tubulins.mean() > hboc.mean()
+    preds = pd.Series(model.predict(X), index=np.arange(len(meta)))
+    fam = meta["gene_family"].to_numpy()
+    assert preds[fam == "tubulin"].mean() > preds[fam == "hboc"].mean()
 
 
 def test_gene_model_beta_prior_fixed_strength(genes):
