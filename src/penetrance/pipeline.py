@@ -9,7 +9,7 @@ import pandas as pd
 
 from penetrance.adapters.base import CarrierCounts, CountAdapter, combine_counts
 from penetrance.adapters.clinvar_gnomad import FrequencyCountAdapter
-from penetrance.features.matrix import build_feature_matrix, build_gene_features
+from penetrance.features.matrix import build_feature_matrix
 from penetrance.gene_model.model import GenePenetranceModel, train_gene_model
 from penetrance.gene_model.prior import BetaPrior, propensity_to_beta_prior
 from penetrance.labels.loader import LabelSet, SourceKind, load_labels
